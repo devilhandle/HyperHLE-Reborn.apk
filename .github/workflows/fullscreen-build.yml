@@ -1,0 +1,43 @@
+name: Build fullscreen HyperHLE APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Direct download URL of the original APK"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android APK tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apktool zipalign apksigner
+      - name: Download and decode APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          curl -fL "$APK_URL" -o original.apk
+          apktool d -f original.apk -o decoded
+      - name: Apply fullscreen window configuration
+        run: |
+          python3 tools/apply_fullscreen.py decoded
+      - name: Rebuild, align and sign
+        run: |
+          apktool b decoded -o unsigned.apk
+          zipalign -f 4 unsigned.apk aligned.apk
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out HyperHLE-fullscreen.apk aligned.apk
+          apksigner verify HyperHLE-fullscreen.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HyperHLE-fullscreen
+          path: HyperHLE-fullscreen.apk
+          retention-days: 7
